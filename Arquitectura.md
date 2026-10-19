@@ -1,11 +1,39 @@
-# Arquitectura
+# 3. Arquitectura
+
+## Tipo de arquitectura
+
+DFSha es una red **P2P híbrida con superpeers federados** (opción 2 del enunciado):
+
+| Componente | Rol | Equivalente en HDFS |
+|---|---|---|
+| **Superpeer** | Metadatos: registro de archivos y bloques, ubicación de los bloques, tabla de peers, usuarios, re-replicación y limpieza | NameNode |
+| **Peer** | Guarda y entrega bloques cifrados, y copia bloques de otros peers | DataNode |
+| **Cliente** | Monta el sistema de archivos (FUSE) o usa el CLI; transfiere los bloques directamente con los peers | Cliente HDFS |
+
+**Por qué es P2P y no cliente/servidor.** No hay un servidor central del que dependa todo:
+
+- **Autonomía:** cada superpeer es **dueño** de los usuarios de su organización y es el único que
+  aplica sus operaciones.
+- **Simetría:** todos los superpeers están activos a la vez; ninguno es el jefe de los demás.
+- **Federación:** comparten protocolo y autoridad certificadora, cada uno envía su log de operaciones
+  a los demás (que guardan una copia completa del registro) y, si uno cae, el siguiente toma a sus
+  usuarios.
+- Los peers sirven a cualquier superpeer y se comunican entre ellos para copiar bloques.
+
+Un NameNode con un respaldo pasivo, todo de una sola organización, sería cliente/servidor replicado.
+
+**Principios de diseño:** separación de planos (los metadatos pasan por el superpeer; los bytes nunca),
+un espacio de nombres por usuario, seguridad por defecto (toda llamada exige identidad) e interfaces
+intercambiables (`Registry`, `BlockStorage`, `UserStore`).
+
+## Diagramas
 
 Diagramas de la arquitectura de DFSha. Cada uno tiene una explicación corta; el detalle técnico
 completo está en [`docs/Arquitectura.md`](https://github.com/eaz03/dfSHA-SistemasDistribuidos/blob/main/docs/Arquitectura.md)
 (se indica la sección) y la especificación de la API en
 [`dfsha/proto/dfsha.proto`](https://github.com/eaz03/dfSHA-SistemasDistribuidos/blob/main/dfsha/proto/dfsha.proto).
 
-## 1. Vista general
+### 1. Vista general
 
 ```mermaid
 flowchart LR
@@ -42,7 +70,7 @@ flowchart LR
 
 Detalle: secciones 1 (vista general) y 2 (comunicación) de `docs/Arquitectura.md`.
 
-## 2. Escritura de un archivo
+### 2. Escritura de un archivo
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +107,7 @@ quedan obsoletos y el limpiador los borra después de un período de gracia.
 
 Detalle: secciones 4.6, 4.7 y 6.1 de `docs/Arquitectura.md`.
 
-## 3. Lectura de un archivo
+### 3. Lectura de un archivo
 
 ```mermaid
 sequenceDiagram
@@ -108,7 +136,7 @@ réplica falla, prueba la siguiente; si fallan todas, el error es `ENODATA` ("No
 
 Detalle: sección 6.2 de `docs/Arquitectura.md`.
 
-## 4. Caída de un peer y re-replicación
+### 4. Caída de un peer y re-replicación
 
 ```mermaid
 sequenceDiagram
@@ -139,7 +167,7 @@ hace perder el archivo.
 
 Detalle: secciones 4.5, 4.6 y 6.4 de `docs/Arquitectura.md`.
 
-## 5. Caída de un superpeer (federación)
+### 5. Caída de un superpeer (federación)
 
 ```mermaid
 sequenceDiagram
@@ -169,7 +197,7 @@ todos los superpeers, así que la tabla de peers vivos sigue disponible.
 
 Detalle: secciones 4.4 y 6.6 de `docs/Arquitectura.md`.
 
-## 6. Entorno local con Docker Compose
+### 6. Entorno local con Docker Compose
 
 ```mermaid
 flowchart LR
