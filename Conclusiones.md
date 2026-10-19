@@ -32,6 +32,13 @@
 - **Despliegue de prueba en una sola máquina**: las mediciones reflejan un disco y una memoria
   compartidos por todos los nodos.
 - **Inscripción manual de nodos**: los certificados se emiten y copian a mano, una vez por nodo.
+- **Corte de red entre dos superpeers vivos**: si dejan de verse pero siguen atendiendo clientes,
+  ambos pueden tomar al mismo usuario por un rato; al reconectarse gana la época más nueva y se
+  pierden los cambios del otro lado.
+- **Lecturas durante el failover**: un archivo que se está leyendo justo cuando cae su superpeer puede
+  dar `Input/output error` durante unos segundos.
+- **Usuarios**: una cuenta nueva tarda unos segundos en llegar a los demás superpeers, y borrar un
+  usuario no borra sus archivos.
 
 ## Trabajo futuro
 
@@ -44,4 +51,5 @@
 | Inscripción de nodos | Tokens de inscripción de un solo uso: el nodo genera su clave, el superpeer le firma el certificado y lo renueva solo (como `kubeadm join` o `step-ca`) |
 | Cifrado de extremo a extremo | Cifrar en el cliente antes de subir, para que ni los peers vean los datos (exige gestionar claves por usuario) |
 | Seguridad adicional | Segundo factor (TOTP), API keys para scripts y grupos/ACL para compartir carpetas |
+| Particiones de red | Tres o más superpeers y decisión del dueño por mayoría (Raft), para que un lado aislado no pueda atender |
 | Despliegue | Máquinas virtuales separadas conectadas por VPN, siguiendo la guía de despliegue |

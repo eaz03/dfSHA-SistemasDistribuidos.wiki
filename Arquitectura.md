@@ -190,10 +190,13 @@ sequenceDiagram
     S2-->>C: resultado
 ```
 
-El dueño de cada usuario aplica sus operaciones y envía el log a los demás superpeers, que lo
-repiten y llegan al mismo estado. Si el dueño cae, el siguiente de la lista toma a sus usuarios; el
-cliente reintenta con el siguiente superpeer y vuelve a hacer login. Los peers están registrados en
-todos los superpeers, así que la tabla de peers vivos sigue disponible.
+El dueño de cada usuario (su *home*) aplica sus operaciones y las envía a los demás superpeers
+(`AppendLog`) **antes de responder**, así que una operación confirmada ya está en todas las copias.
+Si el dueño cae (4 s sin heartbeats), el siguiente de la lista toma a sus usuarios y abre una época
+nueva; una operación tardía del dueño anterior se rechaza por tener una época vieja. El cliente
+reintenta con el siguiente superpeer y vuelve a hacer login: con el montaje en uso, la operación en
+curso espera unos 6,5 s y sigue. Al volver, el caído se pone al día (`FetchUser`) y recupera a sus
+usuarios.
 
 Detalle: secciones 4.4 y 6.6 de `docs/Arquitectura.md`.
 

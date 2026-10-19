@@ -7,7 +7,7 @@ máquina, como se acordó con el profesor. Cada nodo es un contenedor y expone s
 
 | Servicio | Rol | Puerto | Volúmenes |
 |---|---|---|---|
-| `sp1` | Superpeer | 7000 | `sp1-data` (usuarios y registro persistente), `sp1-keys` (clave de los tokens) |
+| `sp1`, `sp2` | Superpeers federados | 7000 | `spN-data` (usuarios y registro persistente), `spN-keys` (clave de los tokens) |
 | `peer1`, `peer2`, `peer3` | Peers | 7100 | `peerN-data` (bloques cifrados), `peerN-keys` (clave de cifrado) |
 | `client` | Cliente con el montaje FUSE en `/mnt/dfsha` | — | — |
 

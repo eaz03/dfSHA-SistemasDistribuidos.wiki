@@ -3,7 +3,7 @@
 Todos los nodos se comunican con **gRPC** sobre **HTTP/2**, cifrado con **mTLS**. La API se define en
 Protocol Buffers en [`dfsha/proto/dfsha.proto`](https://github.com/eaz03/dfSHA-SistemasDistribuidos/blob/main/dfsha/proto/dfsha.proto),
 que es la especificación de referencia: de ese archivo se genera el código de cliente (*stub*) y de
-servidor (*servicer*) de cada nodo. Cada nodo expone su API como un servicio gRPC: `Superpeer` y `Peer`.
+servidor (*servicer*) de cada nodo. Cada nodo expone su API como un servicio gRPC: `Superpeer`, `Peer` y `Federation`.
 
 Todas las llamadas son unarias (un mensaje de ida y uno de vuelta). Un bloque de 1 MiB cabe en el
 límite de 4 MB por mensaje de gRPC, así que no hace falta *streaming*.
@@ -14,7 +14,7 @@ límite de 4 MB por mensaje de gRPC, así que no hace falta *streaming*.
 |---|---|---|---|
 | **Cliente → Superpeer** | Login, espacio de nombres, plan y ubicación de bloques | `Login`, `Stat`, `ListDir`, `MakeDir`, `RemoveDir`, `CreateFile`, `Delete`, `Rename`, `AllocateBlocks`, `CommitFile`, `GetBlockLocations`, `ListPeers` | mTLS (certificado de rol `client`) + token de sesión, salvo `Login` |
 | **Cliente → Peer** | Subir y bajar bloques | `WriteBlock`, `ReadBlock` | mTLS + permiso de bloque firmado por el superpeer |
-| **Superpeer ↔ Superpeer** | Unirse a la federación, heartbeats, envío del log de operaciones | Servicio de federación del `.proto` | mTLS (rol `superpeer`) |
+| **Superpeer ↔ Superpeer** | Heartbeats, envío del log de operaciones, ponerse al día, fusionar usuarios | `Heartbeat`, `AppendLog`, `FetchUser`, `FetchUserRecords` (servicio `Federation`) | mTLS, solo rol `superpeer` |
 | **Peer → Superpeer** | Registrarse y avisar que sigue vivo | `RegisterPeer`, `Heartbeat` | mTLS, solo rol `peer` |
 | **Superpeer → Peer** | Verificar la dirección de un peer, borrar bloques obsoletos, ordenar copias | `Ping`, `DeleteBlock`, `ReplicateBlock` | mTLS, solo rol `superpeer` |
 | **Peer → Peer** | Copiar un bloque al re-replicar | `ReadBlock` | mTLS + permiso de lectura incluido en la orden `ReplicateBlock` |
@@ -23,7 +23,7 @@ límite de 4 MB por mensaje de gRPC, así que no hace falta *streaming*.
 
 | RPC | Recibe | Devuelve | Lo llama | Errores (errno) |
 |---|---|---|---|---|
-| `Login` | `username`, `password` | `token` (JWT) y su duración | Cliente | `UNAUTHENTICATED`: usuario o contraseña inválidos (mismo mensaje en los dos casos) |
+| `Login` | `username`, `password` | `token` (JWT), su duración y `owner_address` (el superpeer que atiende a ese usuario) | Cliente | `UNAUTHENTICATED`: usuario o contraseña inválidos (mismo mensaje en los dos casos) |
 | `Stat` | `path` | `is_dir`, `size`, `mtime` | Cliente (`getattr`) | `ENOENT` |
 | `ListDir` | `path` | Nombres de los hijos | Cliente (`readdir`) | `ENOENT`, `ENOTDIR` |
 | `MakeDir` | `path` | — | Cliente (`mkdir`) | `ENOENT` (padre), `ENOTDIR`, `EEXIST` |
@@ -35,6 +35,7 @@ límite de 4 MB por mensaje de gRPC, así que no hace falta *streaming*.
 | `CommitFile` | `path`, `size`, bloques con las réplicas que sí se escribieron | — | Cliente, después de subir | `ENOENT`, `EISDIR`, `EINVAL` (bloques fuera del plan, tamaños que no encajan) |
 | `GetBlockLocations` | `path` | Bloques en orden, réplicas (vivas primero) y permiso de **lectura** por bloque | Cliente (`open`) | `ENOENT`, `EISDIR` |
 | `ListPeers` | — | Estado de cada peer: dirección, capacidad, espacio libre, último heartbeat, vivo | Herramientas (`peers_status`) | — |
+| `ListSuperpeers` | — | Superpeers vivos y listos, a qué usuarios atiende cada uno y la posición del log de cada usuario | Herramientas (`superpeers_status`) | — |
 | `RegisterPeer` | `peer_id`, `address`, `capacity_bytes` | Intervalo de heartbeat y clave pública para verificar permisos | Peer, al arrancar | `INVALID_ARGUMENT`, `UNAVAILABLE` (no responde `Ping` en esa dirección) |
 | `Heartbeat` | `peer_id`, `free_bytes` | `known` (si es `false`, el peer se vuelve a registrar) | Peer, cada 3 s | — |
 
@@ -47,6 +48,20 @@ límite de 4 MB por mensaje de gRPC, así que no hace falta *streaming*.
 | `DeleteBlock` | `block_id` | — (idempotente) | Superpeer (limpiador) | `PERMISSION_DENIED` si no es un superpeer |
 | `ReplicateBlock` | `block_id`, `source_address`, permiso de lectura, `size` | — | Superpeer (monitor de réplicas) | `UNAVAILABLE` (origen inaccesible), `DATA_LOSS` (tamaño distinto), `PERMISSION_DENIED` |
 | `Ping` | — | — | Superpeer, al registrar un peer | `PERMISSION_DENIED` si no es un superpeer |
+
+## Servicio `Federation` (superpeer ↔ superpeer)
+
+Solo lo puede llamar un nodo con certificado de rol `superpeer`.
+
+| RPC | Recibe | Devuelve | Para qué |
+|---|---|---|---|
+| `Heartbeat` | `FederationStatus`: id, si está listo, posición del log de cada usuario, huella de los usuarios | El mismo estado de quien responde | Cada segundo, en ambos sentidos: saber quién está vivo y quién va más adelante |
+| `AppendLog` | `LogRecord`: usuario y la línea JSON del log, con su posición (época, dueño, número) | `applied`, `stale_epoch` y la posición de quien responde | El dueño envía cada operación nueva **antes de responderle al cliente** (replicación sincrónica) |
+| `FetchUser` | Usuario | `UserState`: posición y espacio de nombres completo | Un superpeer atrasado reemplaza su copia de ese usuario |
+| `FetchUserRecords` | — | Usuarios (hashes de contraseña, home, fecha de cambio) | Fusionar los usuarios cuando las huellas difieren |
+
+Si quien recibe un `AppendLog` conoce una época más nueva de ese usuario, responde `stale_epoch`: el
+remitente era un dueño anterior que no se enteró del cambio, y deja de atender a ese usuario.
 
 ## Metadatos de cada llamada
 

@@ -29,7 +29,8 @@ Cómo cumple DFSha cada requisito no funcional del enunciado. Las mediciones cit
 | El peer no vuelve | A los 60 s, sus bloques se copian a otro peer (peer a peer) | `test_failures` caso 3: con los dos dueños originales de un bloque caídos, el archivo se sigue leyendo. Re-replicación completa en 78,6 s |
 | Cae y vuelve un peer | Se vuelve a registrar solo y sus bloques vuelven a contar | `test_peers` casos 3 y 4 |
 | Se reinicia el superpeer | Reconstruye el registro desde el snapshot y el log: no pierde nada | `test_failures` caso 1. Atiende de nuevo en 1,8 s |
-| Cae un superpeer | El siguiente de la federación toma a sus usuarios con su copia del registro; el cliente cambia de superpeer y vuelve a hacer login | Diagrama 5 de [Arquitectura](Arquitectura) |
+| Cae un superpeer | El siguiente de la federación toma a sus usuarios con su copia del registro; el cliente cambia de superpeer y vuelve a hacer login | `test_superpeers` caso 3: el montaje sigue leyendo y escribiendo; la operación en curso espera ~6,5 s |
+| Vuelve un superpeer | Se pone al día antes de atender y recupera a sus usuarios | `test_superpeers` casos 4 y 5 (~5,6 s) |
 | Cae el cliente a mitad de una subida | El archivo conserva su versión anterior; el plan vence y sus bloques se borran | `test_registry`, `test_failures` caso 4 |
 | Se llena un peer | Deja de recibir bloques nuevos (solo se planifica en peers con espacio) | Política de ubicación |
 
@@ -45,10 +46,11 @@ Cómo cumple DFSha cada requisito no funcional del enunciado. Las mediciones cit
   commit tardío no caiga sobre un archivo nuevo con el mismo nombre.
 - **Integridad:** el cifrado autenticado detecta un bloque corrupto o manipulado (`EIO`); el cliente
   lee de otra réplica.
-- **Replicación de metadatos:** el dueño de cada usuario envía su log de operaciones a los demás
-  superpeers, que lo repiten en el mismo orden. Como las operaciones son deterministas (la hora llega
-  como argumento, los bloques llegan completos) todas las copias llegan al mismo estado, y como hay
-  un solo escritor por usuario no hay conflictos.
+- **Replicación de metadatos:** el dueño de cada usuario envía cada operación a los demás
+  superpeers **antes de responder** (replicación sincrónica), y ellos la repiten en el mismo orden.
+  Como las operaciones son deterministas (la hora llega como argumento, los bloques llegan completos)
+  todas las copias llegan al mismo estado, y como hay un solo escritor por usuario no hay conflictos.
+  Las **épocas** rechazan las operaciones de un dueño anterior que no se enteró del cambio.
 - **Durabilidad:** cada modificación del registro está en disco (`fsync`) antes de responder "ok".
 - **Concurrencia sobre un archivo:** la última escritura gana, sin corromper nada (los bloques de la
   anterior quedan obsoletos). No hay `lock()` para coordinarse explícitamente.

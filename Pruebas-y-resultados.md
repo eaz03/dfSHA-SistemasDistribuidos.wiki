@@ -7,13 +7,14 @@ Todas las pruebas están en el repositorio y se ejecutan con un comando (ver la 
 
 | Conjunto | Qué comprueba | Casos | Resultado |
 |---|---|---|---|
-| **Unitarias** (`tests/unit`, pytest, sin red) | Registro (POSIX, plan, commit, ABA, planes vencidos, re-replicación), persistencia (reinicio, caída a mitad de escritura, log dañado, concurrencia), almacenamiento y cifrado (atómico, *path traversal*, manipulación), usuarios y tokens, limpiador y monitor de réplicas | 50 | 50/50 |
+| **Unitarias** (`tests/unit`, pytest, sin red) | Registro (POSIX, plan, commit, ABA, planes vencidos, re-replicación), persistencia (reinicio, caída a mitad de escritura, log dañado, concurrencia), registro replicado (dueño único, épocas, ponerse al día), almacenamiento y cifrado (atómico, *path traversal*, manipulación), usuarios y tokens, limpiador y monitor de réplicas | 56 | 56/56 |
 | `test_security` | Login, tokens, mTLS (sin certificado, otra CA, nombre equivocado), roles de nodo, aislamiento entre usuarios, ataques a los permisos de bloque | 7 | 7/7 |
 | `test_peer_blocks` | API de bloques de los peers: escribir, leer, reintentar, borrar, IDs inválidos, límite de mensaje | 8 | 8/8 |
 | `test_superpeer_blocks` | Plan, commit (también con réplicas parciales), ubicaciones, errores | 11 | 11/11 |
 | `test_mount` | Montaje FUSE: `cat`, `head`/`tail`, `dd` entre bloques, `cp`, `>`/`>>`, `truncate`, `sed -i`, archivos abiertos durante `mv`/`rm`, peers caídos | 13 | 13/13 |
 | `test_peers` | Registro, apagado ordenado, detección de caída, regreso, re-registro tras reiniciar el superpeer | 5 | 5/5 |
 | `test_failures` | Reinicio del superpeer, lectura con un peer caído, re-replicación (y lectura con los dos dueños originales caídos), borrado de bloques obsoletos | 4 | 4/4 |
+| `test_superpeers` | Federación: los dos superpeers atienden a la vez, sus copias del log coinciden, failover con el montaje en uso, regreso del superpeer caído, caída del respaldo | 5 | 5/5 |
 
 Las pruebas de integración se ejecutan contra el sistema completo en Docker, con login, mTLS,
 permisos de bloque y cifrado activos. Las de fallas apagan y reinician contenedores de verdad.
@@ -102,3 +103,17 @@ frente a ~2,8 ms del `fsync`, lo que justifica ese valor.
 Mientras un peer está caído **las lecturas no se interrumpen**. La ventana con una sola réplica la
 fija el retardo de re-replicación, que es configurable: más corto reduce el riesgo, a cambio de copiar
 bloques de peers que solo se estaban reiniciando.
+
+### Federación de superpeers
+
+| Medición | Resultado |
+|---|---|
+| Superpeer caído dado por muerto | 4 s sin heartbeats |
+| Operación del montaje en curso al caer el superpeer | espera ~6,5 s y sigue con el otro |
+| Archivo que se estaba leyendo justo en la caída | `Input/output error` durante unos 15 s |
+| Superpeer que vuelve: ponerse al día | ~5,6 s |
+| Usuario nuevo visible en el otro superpeer | 2 a 4 s |
+
+El failover no pierde operaciones confirmadas (la replicación es sincrónica) y las operaciones nuevas
+no fallan: esperan unos segundos y siguen. La ventana de errores al leer un archivo ya abierto es una
+limitación conocida.
